@@ -25,7 +25,7 @@
   // ---------------------------------------------------------------------------
 
   const TERMS_REGEX = /(terms\s*(?:of\s*(?:service|use|sale)|&|and\s*conditions)?|conditions\s*of\s*(?:use|sale)|tos\b|legal\s*terms)/i;
-  const REFUND_REGEX = /(refund(?:s)?(?:\s*policy)?|return(?:\s*policy)?|returns\b|money\s*back)/i;
+  const REFUND_REGEX = /(refunds?(?:\s*policy)?|returns?\s*policy|returns?\s*(?:&|and)\s*(?:refunds?|exchanges?)|money[\s-]*back)/i;
   const CANCEL_REGEX = /(cancell?ation(?:\s*policy)?|cancel\s*(?:subscription|policy)|subscription\s*terms)/i;
 
   const AGREEMENT_TEXT_REGEX = /\b(i\s*agree|i\s*accept|agree\s*(?:&|and)\s*continue|agree\s*to\s*terms|accept\s*(?:&|and)\s*continue|accept\s*terms|agree\s*(?:&|and)\s*(?:checkout|pay|proceed)|by\s*checking\s*this\s*box|by\s*continuing|by\s*placing\s*your\s*order)\b/i;
@@ -93,7 +93,7 @@
       }
       const parentContainer = cb.parentElement;
       if (parentContainer) {
-        labelText += ' ' + (parentContainer.textContent || '');
+        if ((parentContainer.textContent || '').length < 300) { labelText += ' ' + parentContainer.textContent; }
       }
 
       if (AGREEMENT_TEXT_REGEX.test(labelText)) {
