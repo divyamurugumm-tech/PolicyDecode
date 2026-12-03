@@ -13,7 +13,7 @@ const { supabase } = require('../db');
  */
 router.post('/analyze', async (req, res, next) => {
   try {
-    const { url } = req.body || {};
+    const { url: rawUrl, text, app } = req.body || {}; const textMode = typeof text === "string" && text.trim().length >= 200; const url = textMode ? "https://text.local/" + Date.now() : rawUrl;
 
     // 1. Validate URL presence and format
     if (!url || typeof url !== 'string' || url.trim() === '') {
@@ -26,7 +26,7 @@ router.post('/analyze', async (req, res, next) => {
     }
 
     // 2. Fetch page and clean readable text
-    const { domain, fullText, contentHash } = await fetchAndCleanPolicy(trimmedUrl);
+    let domain, fullText, contentHash, storedUrl = trimmedUrl; if (textMode) { fullText = text.trim().slice(0, 100000); contentHash = require("crypto").createHash("sha256").update(fullText).digest("hex"); domain = "app:" + String(app || "unknown").slice(0, 80); storedUrl = "text://" + contentHash.slice(0, 16); } else { ({ domain, fullText, contentHash } = await fetchAndCleanPolicy(trimmedUrl)); }
 
     // 3. Check for existing cached analysis by content_hash in DB
     try {
@@ -113,7 +113,7 @@ router.post('/analyze', async (req, res, next) => {
         .from('policies')
         .insert({
           domain,
-          url: trimmedUrl,
+          url: storedUrl,
           content_hash: contentHash,
           full_text: fullText,
           fetched_at: new Date().toISOString(),
