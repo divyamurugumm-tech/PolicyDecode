@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PolicyDecode</string>
+    <string name="app_tagline">Know before you agree</string>
+    <string name="accessibility_service_label">PolicyDecode Screen Reader</string>
+    <string name="accessibility_service_description">Reads terms, policies, and checkout screens only to highlight subscription risks before you agree. Nothing is stored externally.</string>
+</resources>

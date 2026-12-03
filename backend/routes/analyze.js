@@ -58,7 +58,7 @@ router.post('/analyze', async (req, res, next) => {
           // Fetch existing flags
           const { data: cachedFlags, error: flagsQueryError } = await supabase
             .from('flags')
-            .select('category, severity, title, explanation, quote, verified')
+            .select('category, severity, title, explanation, quote, verified, trial_days')
             .eq('analysis_id', cachedAnalysis.id);
 
           if (flagsQueryError) {
@@ -72,6 +72,7 @@ router.post('/analyze', async (req, res, next) => {
             explanation: f.explanation,
             quote: f.quote,
             verified: Boolean(f.verified),
+            trial_days: f.trial_days ?? null,
           }));
 
           return res.status(200).json({
@@ -104,6 +105,7 @@ router.post('/analyze', async (req, res, next) => {
       explanation: f.explanation,
       quote: f.quote,
       verified: Boolean(f.verified),
+      trial_days: f.trial_days ?? null,
     }));
 
     // 7. Save policy, analysis, and flags to DB
@@ -150,6 +152,7 @@ router.post('/analyze', async (req, res, next) => {
           explanation: flag.explanation,
           quote: flag.quote,
           verified: Boolean(flag.verified),
+          trial_days: flag.trial_days ?? null,
         }));
 
         const { error: insertFlagsError } = await supabase.from('flags').insert(flagsData);

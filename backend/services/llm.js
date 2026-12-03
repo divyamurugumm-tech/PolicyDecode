@@ -1,4 +1,4 @@
-﻿const OpenAI = require('openai');
+const OpenAI = require('openai');
 require('dotenv').config();
 
 const ALLOWED_CATEGORIES = new Set(['refund', 'auto_renew', 'hidden_fee', 'cancellation']);
@@ -53,7 +53,8 @@ CRITICAL RULES:
 3. 'category' MUST be exactly one of: 'refund', 'auto_renew', 'hidden_fee', 'cancellation'.
 4. 'title': short title (under 8 words).
 5. 'explanation': plain language consumer impact, 1-2 lines.
-6. Return ONLY a valid JSON object with the format:
+6. For 'auto_renew' flags ONLY: add a number field 'trial_days' = number of days until the first automatic charge or renewal, if the text clearly states it (e.g. '1 month' = 30, '7 days' = 7, '1 year' = 365). If not clearly stated, use null. Never guess.
+7. Return ONLY a valid JSON object with the format:
 {
   "flags": [
     {
@@ -61,7 +62,8 @@ CRITICAL RULES:
       "severity": "low | medium | high",
       "title": "short title",
       "explanation": "plain language explanation",
-      "quote": "verbatim text from policy"
+      "quote": "verbatim text from policy",
+      "trial_days": 30
     }
   ]
 }
@@ -116,12 +118,16 @@ function parseLlmResponse(rawContent) {
       if (!ALLOWED_SEVERITIES.has(severity)) return null;
       if (!title || !explanation || !quote) return null;
 
+      const td = Number(item.trial_days);
+      const trial_days = category === 'auto_renew' && Number.isFinite(td) && td >= 1 && td <= 365 ? Math.round(td) : null;
+
       return {
         category,
         severity,
         title,
         explanation,
         quote,
+        trial_days,
       };
     })
     .filter(Boolean);
