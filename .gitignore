@@ -6,3 +6,5 @@ keys.txt
 *.log
 design/
 website/DESIGN.md
+
+*.bak
