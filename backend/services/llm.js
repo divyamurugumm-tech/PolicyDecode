@@ -1,4 +1,4 @@
-const OpenAI = require('openai');
+﻿const OpenAI = require('openai');
 require('dotenv').config();
 
 const ALLOWED_CATEGORIES = new Set(['refund', 'auto_renew', 'hidden_fee', 'cancellation']);
@@ -129,17 +129,43 @@ function parseLlmResponse(rawContent) {
   return validatedFlags;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Calls LLM to analyze policy text with retry-once on invalid JSON.
- *
- * @param {string} policyText - Policy text to analyze
- * @returns {Promise<Array<Object>>} List of extracted flags
+ * Primary model first, then fallbacks (LLM_FALLBACK_MODELS, comma separated).
+ */
+function getModelList() {
+  const primary = getModelName();
+  const isGeminiUrl = (process.env.LLM_BASE_URL || '').includes('generativelanguage');
+  const defaults = isGeminiUrl
+    ? 'gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-flash-latest'
+    : '';
+  const fallbacks = (process.env.LLM_FALLBACK_MODELS || defaults)
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return [primary, ...fallbacks.filter((m) => m !== primary)];
+}
+
+async function callModel(client, model, messages, jsonMode) {
+  const params = { model, messages, temperature: 0.1 };
+  if (jsonMode) {
+    params.response_format = { type: 'json_object' };
+  }
+  const completion = await client.chat.completions.create(params);
+  return completion.choices?.[0]?.message?.content || '';
+}
+
+/**
+ * Calls LLM to analyze policy text. Retries on overload (429/500/503),
+ * and falls back to other models if one is unavailable.
  */
 async function analyzePolicyWithLlm(policyText) {
   const client = getLlmClient();
-  const model = getModelName();
+  const models = getModelList();
 
-  // If text is extremely long, truncate to reasonable token limit (e.g. ~40,000 characters)
   const maxCharacters = 45000;
   const truncatedText =
     policyText.length > maxCharacters
@@ -154,51 +180,45 @@ async function analyzePolicyWithLlm(policyText) {
     },
   ];
 
-  let rawResponse = '';
-  // Attempt 1
-  try {
-    const completion = await client.chat.completions.create({
-      model,
-      messages,
-      temperature: 0.1,
-      response_format: { type: 'json_object' },
-    });
+  const tried = [];
+  let lastError = null;
 
-    rawResponse = completion.choices?.[0]?.message?.content || '';
-    return parseLlmResponse(rawResponse);
-  } catch (attempt1Error) {
-    // If error is network or API authorization, don't just retry JSON parse, re-check
-    console.warn(
-      `[PolicyDecode LLM] First attempt failed or returned bad JSON: ${attempt1Error.message}. Retrying once...`
-    );
+  for (const model of models) {
+    let jsonMode = true;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const raw = await callModel(client, model, messages, jsonMode);
+        return parseLlmResponse(raw);
+      } catch (err) {
+        lastError = err;
+        const status = err.status;
+        tried.push(`${model}:${status || 'parse'}`);
+        console.warn(
+          `[PolicyDecode LLM] model=${model} attempt=${attempt} status=${status || 'n/a'} msg=${err.message} body=${JSON.stringify(err.error || {})}`
+        );
 
-    // Attempt 2: Retry once with explicit correction reminder
-    try {
-      const retryMessages = [
-        ...messages,
-        { role: 'assistant', content: rawResponse || '{}' },
-        {
-          role: 'user',
-          content:
-            'Your previous response was invalid or malformed JSON. You MUST return ONLY a valid JSON object matching: { "flags": [ { "category": "...", "severity": "...", "title": "...", "explanation": "...", "quote": "..." } ] }. Absolutely no prose or markdown.',
-        },
-      ];
-
-      const retryCompletion = await client.chat.completions.create({
-        model,
-        messages: retryMessages,
-        temperature: 0.0,
-        response_format: { type: 'json_object' },
-      });
-
-      const retryResponse = retryCompletion.choices?.[0]?.message?.content || '';
-      return parseLlmResponse(retryResponse);
-    } catch (attempt2Error) {
-      const error = new Error(`LLM analysis failed after retry: ${attempt2Error.message}`);
-      error.status = 502;
-      throw error;
+        if (status === 401 || status === 403) {
+          const authError = new Error(`LLM key rejected (status ${status}). Check LLM_API_KEY.`);
+          authError.status = 502;
+          throw authError;
+        }
+        if (status === 400 && jsonMode) {
+          jsonMode = false; // some models reject response_format, retry without it
+          continue;
+        }
+        if (status === 400 || status === 404) {
+          break; // this model will not work, go to the next one
+        }
+        await sleep(1000 * attempt); // 429 / 500 / 503 / bad JSON: wait and retry
+      }
     }
   }
+
+  const error = new Error(
+    `LLM analysis failed (tried ${tried.join(', ')}): ${lastError ? lastError.message : 'unknown error'}`
+  );
+  error.status = 502;
+  throw error;
 }
 
 module.exports = {
