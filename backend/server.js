@@ -39,35 +39,6 @@ app.use(express.json({ limit: '2mb' }));
 app.get('/health', (req, res) => {
   res.status(200).json({ ok: true });
 });
-// TEMP-DEBUG-START
-app.get('/debug-llm', async (req, res) => {
-  const raw = process.env.LLM_API_KEY || '';
-  const base = process.env.LLM_BASE_URL || '';
-  const info = {
-    keyLength: raw.length,
-    keyTrimmedLength: raw.trim().length,
-    keyStart: raw.trim().slice(0, 2),
-    hasQuotes: /["']/.test(raw),
-    hasWhitespace: /\s/.test(raw),
-    baseUrl: base,
-    model: process.env.LLM_MODEL || '',
-    envNames: Object.keys(process.env).filter((k) => /KEY|LLM|GEMINI/i.test(k)),
-  };
-  try {
-    const url = base.replace(/\/+$/, '') + '/chat/completions';
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + raw.trim() },
-      body: JSON.stringify({ model: 'gemini-flash-lite-latest', messages: [{ role: 'user', content: 'say hi' }] }),
-    });
-    info.status = r.status;
-    info.body = (await r.text()).slice(0, 500);
-  } catch (e) {
-    info.fetchError = e.message;
-  }
-  res.json(info);
-});
-// TEMP-DEBUG-END
 
 // Mount /analyze route
 app.use('/', analyzeRouter);
@@ -94,3 +65,4 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 module.exports = { app, server };
+
